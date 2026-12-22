@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مختبر المضخات الافتراضي</title>
+<meta name="claude:search" content="مختبر افتراضي تعليمي بالعربية لمحاكاة المضخات الصناعية والنفطية. يشغّل الطالب 14 نوع مضخة بمقاطع داخلية متحركة ولوحة تحكم، ويجرب الأعطال، ويقارن ويختار المضخة ويحل اختبار MCQ. Interactive industrial pump simulator.">
+<style>
+:root{--bg:#eef1f5;--card:#fff;--ink:#14213a;--mute:#5c6a80;--line:#d5dbe5;--navy:#0f2447;--acc:#1f6feb;--ok:#168a52;--bad:#c93434;--warn:#b86e00;--stage:#f8fafc}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1422;--card:#162034;--ink:#e6ebf4;--mute:#9aa8bf;--line:#2a3752;--navy:#0a1730;--acc:#5b9bff;--stage:#f8fafc}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.7 "Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif}
+h1{font-size:1.35rem}h2{font-size:1.1rem;margin-bottom:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+button,select,input[type=number]{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:6px 12px}
+button{cursor:pointer}button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+button.go{background:var(--ok);color:#fff;border-color:var(--ok)}button.stop{background:var(--bad);color:#fff;border-color:var(--bad)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mute{color:var(--mute);font-size:.9rem}
+table{width:100%;border-collapse:collapse;font-size:.9rem}td,th{border:1px solid var(--line);padding:6px 8px;text-align:right;vertical-align:top}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}
+nav{background:var(--navy);color:#dbe4f5;padding:14px;position:sticky;top:0;height:100vh;overflow:auto}
+nav b{display:block;color:#fff;font-size:1.05rem}
+nav h3{font-size:.8rem;color:#8ea6d0;margin:12px 0 2px}
+nav a{display:block;color:inherit;text-decoration:none;padding:4px 8px;border-radius:6px}
+nav a.on{background:var(--acc);color:#fff}
+main{padding:16px;max-width:1100px;width:100%}
+#menu{display:none}
+@media(max-width:800px){.app{display:block}nav{position:static;height:auto;padding:10px}#menu{display:block;width:100%;margin-top:6px}#links{display:none}#links.open{display:block}main{padding:10px}}
+</style>
+<div class="app">
+<nav><b>⚙ مختبر المضخات الافتراضي</b><button id="menu">☰ القائمة</button><div id="links"></div></nav>
+<main id="main"></main>
+</div>
+<style>
+.stage{position:relative;background:var(--stage);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.stage canvas{display:block;width:100%;aspect-ratio:8/5;touch-action:none;cursor:grab}
+.zoom{position:absolute;left:8px;top:8px;display:flex;gap:4px}.zoom button{background:#fff;color:#14213a;padding:2px 10px}
+.gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:10px}
+.g{border:1px solid var(--line);border-radius:8px;padding:6px 10px}.g small{color:var(--mute);display:block}.g b{font-size:1.15rem;direction:ltr;display:block;text-align:right}
+.sl{display:grid;grid-template-columns:190px 1fr 55px;gap:8px;align-items:center;margin-top:8px}.sl input{width:100%}
+@media(max-width:600px){.sl{grid-template-columns:1fr 55px}.sl span:first-child{grid-column:1/-1}}
+.alarm{margin-top:10px;padding:8px 12px;border-radius:8px;border:2px solid var(--bad);color:var(--bad);font-weight:700}
+.stepnow{margin-top:10px;padding:8px 12px;border-right:4px solid var(--acc);background:var(--bg);border-radius:6px}
+.parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px}.parts button{text-align:right}
+.badge{display:inline-block;border:1px solid var(--line);border-radius:20px;padding:0 10px;font-size:.8rem;color:var(--mute)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}.tiles a{display:block;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--card)}
+.bar{height:10px;background:var(--acc);border-radius:5px}
+.opt{display:block;width:100%;text-align:right;margin-top:5px}.opt.r{background:var(--ok);color:#fff}.opt.w{background:var(--bad);color:#fff}
+</style>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const TAU=Math.PI*2, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------- بيانات المضخات (القيم افتراضية تعليمية) ---------- */
+const P={};
+function def(id,o){o.id=id;P[id]=o}
+const G1='إزاحة موجبة – ترددية',G2='إزاحة موجبة – دوارة',G3='حركية – طرد مركزي',G4='حركية – مضخات خاصة';
+const CENT_STEPS=['① السائل يدخل من خط السحب إلى عين البشارة (مركزها).','② البشارة تدور وتنقل الطاقة الميكانيكية من المحرك إلى السائل.','③ القوة الطاردة تدفع السائل من المركز إلى محيط البشارة.','④ السائل يغادر أطراف الريش إلى الهيكل الحلزوني (Volute) أو الناشر.','⑤ تتسع مساحة الجريان فتقل السرعة ويتحول جزء من الطاقة الحركية إلى ضغط.','⑥ السائل يخرج من خط الدفع بضغط أعلى.'];
+
+def('piston',{n:'المضخة المكبسية',e:'Piston Pump',g:G1,k:'pd',rpm:120,q:30,p:40,draw:'recip',
+d:'مكبس بحلقات إحكام يتحرك داخل أسطوانة. عند رجوعه يزداد الحجم فينخفض الضغط ويفتح صمام السحب، وعند تقدمه يُضغط السائل فيُغلق السحب ويفتح الدفع.',
+use:'نقل سوائل بضغط عالٍ نسبياً، ضخ الطين والزيوت ومهام الحقن في الحقول والمصافي.',
+parts:[['الأسطوانة','Cylinder','تحتوي السائل وينزلق داخلها المكبس.',330,250],['المكبس','Piston','يغيّر حجم غرفة الضخ.',420,250],['حلقات الإحكام','Piston Rings','تمنع تسرب السائل بين المكبس والأسطوانة؛ تآكلها يزيد التسرب الداخلي.',420,205],['ذراع المكبس','Piston Rod','ينقل الحركة من آلية المرفق إلى المكبس.',520,250],['ذراع التوصيل والمرفق','Crank & Connecting Rod','يحوّل دوران المحرك إلى حركة ترددية.',660,250],['صمام السحب','Suction Valve','صمام لارجعي يفتح في شوط السحب فقط.',265,330],['صمام الدفع','Discharge Valve','صمام لارجعي يفتح في شوط الدفع فقط.',265,170]]});
+def('plunger',{n:'المضخة الغاطسية',e:'Plunger Pump',g:G1,k:'pd',rpm:200,q:8,p:250,draw:'recip',
+d:'عمود أسطواني أملس (Plunger) يتحرك عبر صندوق حشوات ثابت. الإحكام في الغلاف لا على الغاطس، ومساحته الصغيرة تعطي ضغطاً عالياً جداً بنفس قوة الدفع (P = F/A).',
+use:'الضغط العالي جداً والتصريف الصغير، وحقن المواد الكيميائية المعايرة.',
+parts:[['الأسطوانة','Cylinder','غرفة الضخ، الغاطس لا يلامس جدارها.',330,250],['الغاطس','Plunger','عمود أملس صلد يزيح السائل بحجمه.',440,250],['صندوق الحشوات','Stuffing Box','حشوات ثابتة حول الغاطس تمنع التسرب للخارج.',470,205],['ذراع التوصيل والمرفق','Crank & Connecting Rod','يحوّل الدوران إلى حركة ترددية.',660,250],['صمام السحب','Suction Valve','يفتح عند انسحاب الغاطس.',265,330],['صمام الدفع','Discharge Valve','يفتح عند تقدم الغاطس.',265,170]]});
+def('diaphragm',{n:'المضخة الغشائية',e:'Diaphragm Pump',g:G1,k:'pd',rpm:100,q:5,p:15,draw:'recip',
+d:'غشاء مرن يتحرك ذهاباً وإياباً فيغيّر حجم الغرفة. السائل معزول تماماً عن الأجزاء الميكانيكية فلا يتسرب ولا يتلوث.',
+use:'حقن المواد الكيميائية بجرعات دقيقة (مانع التآكل، مانع الاستحلاب)، والسوائل الخطرة والأكّالة. الجرعة تُضبط بطول الشوط والسرعة.',
+parts:[['غرفة السائل','Liquid Chamber','الجهة الملامسة للسائل.',330,250],['الغشاء المرن','Diaphragm','يفصل السائل عن الميكانيك.',420,250],['ذراع الدفع','Push Rod','يحرك مركز الغشاء.',510,250],['آلية المرفق','Crank Drive','مصدر الحركة الترددية.',660,250],['صمام السحب','Suction Check Valve','يسمح بالدخول فقط.',265,330],['صمام الدفع','Discharge Check Valve','يسمح بالخروج فقط.',265,170]]});
+def('gear',{n:'المضخة الترسية',e:'Gear Pump',g:G2,k:'pd',rotary:1,rpm:1450,q:40,p:20,draw:'gear',
+d:'ترسان متعشقان يدوران باتجاهين متعاكسين. السائل يُحتجز بين الأسنان وجدار الهيكل وينتقل حول المحيط (لا يمر من منطقة التعشيق) ثم يُزاح في جهة الدفع.',
+use:'زيوت التزييت، زيت الوقود، الزيوت الثقيلة والإسفلت (مع التسخين).',
+parts:[['الترس القائد','Driving Gear','متصل بعمود المحرك.',400,195],['الترس المنقاد','Driven Gear','يدور عكس القائد بالتعشيق.',400,325],['الهيكل','Casing','خلوص صغير جداً مع رؤوس الأسنان.',400,110],['منطقة التعشيق','Meshing Zone','تمنع رجوع السائل إلى السحب.',400,260],['فتحة السحب','Suction Port','الأسنان تنفصل فيزداد الحجم.',240,260],['فتحة الدفع','Discharge Port','الأسنان تتعشق فيقل الحجم.',560,260]]});
+def('screw',{n:'المضخة اللولبية',e:'Screw Pump',g:G2,k:'pd',rotary:1,rpm:1450,q:120,p:30,draw:'screw',
+d:'لولبان متعشقان يكوّنان جيوباً مغلقة تنتقل محورياً من المدخل إلى المخرج بجريان ناعم قليل النبضات.',
+use:'النفط الخام الثقيل، الإسفلت، زيت الوقود الثقيل.',
+parts:[['اللولب القائد','Power Rotor','يأخذ الحركة من المحرك.',400,215],['اللولب المنقاد','Idler Rotor','يتعشق مع القائد.',400,305],['الغلاف','Casing / Liner','يحيط باللوالب بخلوص دقيق.',400,155],['مدخل السحب','Inlet','دخول السائل.',150,260],['مخرج الدفع','Outlet','خروج السائل.',650,260]]});
+def('vane',{n:'مضخة الريش المنزلقة',e:'Sliding Vane Pump',g:G2,k:'pd',rotary:1,rpm:960,q:50,p:12,draw:'vane',
+d:'دوار لا مركزي تنزلق في شقوقه ريش تبقى ملامسة للجدار. الفراغ بين ريشتين يكبر في جهة السحب فيسحب، ويصغر في جهة الدفع فيدفع.',
+use:'المنتجات الخفيفة (كازولين، كيروسين، LPG)، تحميل وتفريغ الصهاريج.',
+parts:[['الدوار اللامركزي','Eccentric Rotor','مركزه منزاح عن مركز الهيكل.',400,225],['الريش','Sliding Vanes','تنزلق للخارج وتعوض تآكلها ذاتياً.',480,260],['الهيكل','Cam Ring / Casing','السطح الذي تنزلق عليه الريش.',400,110],['فتحة السحب','Suction Port','حيث يكبر حجم الفراغ.',240,260],['فتحة الدفع','Discharge Port','حيث يصغر الحجم.',560,260]]});
+def('lobe',{n:'المضخة الفصية',e:'Lobe Pump',g:G2,k:'pd',rotary:1,rpm:600,q:60,p:10,draw:'lobe',
+d:'دواران بفصوص تتزامن بتروس خارجية فلا تتلامس. السائل ينتقل في الجيوب بين الفصوص والهيكل.',
+use:'السوائل اللزجة أو الحاوية على مواد صلبة لينة، والحمأة (Sludge).',
+parts:[['الدوار العلوي','Upper Lobe Rotor','يدور بتزامن تام.',400,195],['الدوار السفلي','Lower Lobe Rotor','يدور بالاتجاه المعاكس.',400,325],['الهيكل','Casing','يشكل مع الفصوص جيوب النقل.',400,110],['فتحة السحب','Suction Port','دخول السائل.',240,260],['فتحة الدفع','Discharge Port','خروج السائل.',560,260]]});
+const CPARTS=[['المحرك الكهربائي','Electric Motor','مصدر القدرة.',690,260],['عمود الدوران','Shaft','ينقل العزم إلى البشارة.',575,260],['المحامل','Bearings','تسند العمود وتحمل الأحمال القطرية والمحورية.',545,235],['الحشوة الميكانيكية','Mechanical Seal','تمنع تسرب السائل حول العمود.',480,260],['البشارة','Impeller','تعطي السائل الطاقة.',300,200],['ريش البشارة','Vanes','منحنية للخلف توجه السائل.',350,300],['عين البشارة','Impeller Eye','مركز دخول السائل، أقل ضغط في المضخة.',300,260],['الهيكل الحلزوني','Volute','مقطعه يتسع تدريجياً فيحول السرعة إلى ضغط.',300,415],['حلقات التآكل','Wear Rings','خلوص قابل للتبديل يقلل رجوع السائل.',255,315],['الناشر','Diffuser','ريش ثابتة توسّع مسار السائل (في بعض المضخات بدل أو مع الحلزون).',420,160],['خط السحب','Suction Line','يدخل محورياً إلى العين (مرسوم من اليسار).',110,260],['خط الدفع','Discharge Line','يخرج من أعلى الحلزون.',420,60]];
+def('single',{n:'طرد مركزي أحادية المرحلة',e:'Single Stage Centrifugal',g:G3,k:'cf',rpm:2900,q:200,p:8,draw:'cent',parts:CPARTS,steps:CENT_STEPS,
+d:'بشارة واحدة داخل هيكل حلزوني. أكثر المضخات استعمالاً: جريان مستمر، تركيب بسيط، وصيانة قليلة.',use:'النفط الخام، النفثا، الماء ومياه التبريد.'});
+def('multi',{n:'طرد مركزي متعددة المراحل',e:'Multi Stage Centrifugal',g:G3,k:'cf',rpm:2900,q:150,p:32,draw:'multi',note:'تصنيف حسب عدد المراحل، ومبدأ العمل هو الطرد المركزي نفسه.',
+d:'عدة بشارات على محور واحد؛ دفع كل مرحلة يدخل عين المرحلة التالية، فيتراكم الضغط (الضاغط) ويبقى التصريف تقريباً كما هو.',use:'ماء تغذية المراجل (Boiler Feed Water) وخطوط النقل عالية الضغط.',
+parts:[['المحرك','Motor','يدير المحور المشترك.',725,260],['المحور المشترك','Common Shaft','تُركب عليه كل البشارات.',620,260],['المرحلة الأولى','Stage 1','أول رفع للضغط.',200,180],['المرحلة الثانية','Stage 2','تضيف ضغطاً فوق الأولى.',300,180],['المرحلة الثالثة','Stage 3','تضيف ضغطاً إضافياً.',400,180],['المرحلة الرابعة','Stage 4','الضغط النهائي.',500,180],['ممرات الرجوع والناشر','Diffuser & Return Channel','توجه السائل لعين المرحلة التالية.',250,340],['الحشوة الميكانيكية','Mechanical Seal','إحكام خروج المحور.',570,260]]});
+def('horizontal',{n:'طرد مركزي أفقية',e:'Horizontal Centrifugal',g:G3,k:'cf',rpm:2900,q:250,p:9,draw:'orient',orient:'h',note:'تصنيف حسب وضعية التركيب (المحور أفقي).',
+d:'المحور أفقي والمحرك بجانب المضخة على قاعدة مشتركة. سهلة الفحص والصيانة لكنها تأخذ مساحة أرضية أكبر.',use:'أغلب خدمات المصافي عند توفر المساحة وشرط سحب مناسب.',
+parts:[['المحرك','Motor','بجانب المضخة على نفس القاعدة.',580,330],['القارنة','Coupling','تربط عمود المحرك بعمود المضخة.',455,330],['المحامل','Bearing Housing','تسند المحور الأفقي.',390,330],['الهيكل الحلزوني','Volute','يجمع السائل.',275,330],['قاعدة التثبيت','Baseplate','تثبت المضخة والمحرك وتحافظ على المحاذاة.',420,440]]});
+def('vertical',{n:'طرد مركزي عمودية',e:'Vertical Centrifugal',g:G3,k:'cf',rpm:1450,q:180,p:12,draw:'orient',orient:'v',note:'تصنيف حسب وضعية التركيب (المحور عمودي).',
+d:'المحور عمودي والمحرك فوق المضخة، ويمكن غمر جسم المضخة في السائل فيتحسن شرط السحب وتقل المساحة الأرضية.',use:'أحواض المياه، التصريف، الخزانات تحت الأرض، والأماكن الضيقة أو ذات NPSHa المنخفض.',
+parts:[['المحرك العلوي','Top-mounted Motor','فوق مستوى السائل.',400,75],['العمود العمودي','Vertical Shaft','طويل وله محامل إسناد.',400,230],['محمل الإسناد','Line Bearing','يقلل اهتزاز العمود.',400,290],['المضخة المغمورة','Submerged Casing','السائل يغمرها فلا تحتاج تحضيراً يدوياً.',400,415],['أنبوب الدفع','Column / Discharge Pipe','يرفع السائل للأعلى.',500,230]]});
+def('axial',{n:'المضخة المحورية',e:'Axial Flow Pump',g:G4,k:'cf',rpm:960,q:2000,p:1,draw:'axial',extra:1,
+d:'مروحة (Propeller) داخل أنبوب. الريش تعمل كجناح فترفع السائل وتدفعه موازياً للمحور. تصريف عالٍ جداً وضاغط منخفض. انتبه: قدرتها تكون أعلى ما يمكن عند إغلاق الدفع، فلا تُقلع والصمام مغلق.',use:'دوران ماء التبريد بكميات كبيرة، الري والتصريف، مبادلات الدوران القسري.',
+parts:[['المروحة','Propeller','ريشها تعطي قوة رفع محورية.',370,260],['ريش التوجيه الثابتة','Guide Vanes','تزيل دوران السائل وتحوله لضغط.',480,260],['المحور','Shaft','على امتداد الأنبوب.',580,260],['الأنبوب','Casing Tube','يوجه الجريان المستقيم.',250,170]]});
+def('mixed',{n:'المضخة مختلطة الجريان',e:'Mixed Flow Pump',g:G4,k:'cf',rpm:1450,q:900,p:3,draw:'mixed',extra:1,
+d:'بشارة مخروطية تعطي السائل دفعاً قطرياً ومحورياً معاً، فيخرج بزاوية مائلة. أداؤها وسط بين الطرد المركزي (ضاغط أعلى) والمحورية (تصريف أعلى).',use:'ماء التبريد والخدمات ذات التصريف الكبير والضاغط المتوسط.',
+parts:[['البشارة المخروطية','Mixed Flow Impeller','ريش مائلة.',320,260],['ريش الناشر','Diffuser Vanes','تحول السرعة لضغط.',460,175],['المحور','Shaft','ينقل الحركة.',600,260],['مدخل السحب','Inlet','دخول محوري.',140,260]]});
+def('jet',{n:'المضخة النفاثة',e:'Jet Pump',g:G4,k:'cf',rpm:0,q:25,p:4,draw:'jet',extra:1,
+d:'بلا أجزاء متحركة: سائل محرك (Motive) عالي الضغط يمر بفوهة فتزداد سرعته وينخفض ضغطه (برنولي)، فيسحب السائل الثانوي. يمتزجان في غرفة الخلط، ثم يبطئ الناشر الخليط ويرفع ضغطه. كفاءتها منخفضة.',use:'رفع النفط من الآبار بالضخ النفاث، تفريغ الحفر والخزانات، وتحضير المضخات.',
+parts:[['الفوهة','Nozzle','تحول ضغط السائل المحرك إلى سرعة.',250,260],['غرفة السحب','Suction Chamber','منطقة ضغط منخفض.',300,330],['غرفة الخلط','Mixing Chamber','تبادل الزخم بين التيارين.',440,260],['الناشر','Diffuser','يحول السرعة إلى ضغط.',600,260],['خط السائل المحرك','Motive Line','من مضخة خارجية.',100,260],['خط السحب الثانوي','Suction Line','السائل المراد رفعه.',300,465]]});
+const IDS=Object.keys(P);
+const RECIP_STEPS=['شوط السحب (Suction Stroke): المكبس يبتعد ← يزداد الحجم وينخفض الضغط ← صمام السحب مفتوح والدفع مغلق.','شوط الدفع (Discharge Stroke): المكبس يتقدم ← يرتفع الضغط ← صمام الدفع مفتوح والسحب مغلق.'];
+const ROT_STEPS=['السحب: يتسع الفراغ في جهة المدخل فينخفض الضغط ويدخل السائل.','الاحتجاز: يُحبس السائل في جيوب بين الجزء الدوار والهيكل.','النقل: تنتقل الجيوب المغلقة من جهة السحب إلى جهة الدفع.','الدفع: يصغر الفراغ فيُطرد السائل إلى خط الدفع.'];
+
+/* ---------- الأعطال ---------- */
+const F={
+noprime:['التشغيل دون تحضير (No Priming)',p=>p.k==='cf'&&p.draw!=='jet'&&p.id!=='vertical','الهيكل وخط السحب مملوءان بالهواء، وكثافته قليلة جداً.','لا يتولد ضغط كافٍ ولا جريان، وترتفع حرارة الحشوة وقد تتلف.','املأ المضخة وخط السحب بالسائل واطرد الهواء من صمام التنفيس قبل التشغيل.'],
+deadhead:['إزاحة موجبة مع إغلاق الدفع',p=>p.k==='pd','المضخة تزيح حجماً ثابتاً كل دورة ولا يوجد مخرج.','يرتفع الضغط بسرعة خطرة. صمام الأمان يفتح، وبدونه قد ينفجر الأنبوب أو ينكسر الجزء الدوار.','صمام أمان (Relief Valve) على خط الدفع إلزامي، ولا تُشغّل المضخة ودفعها مغلق.'],
+dry:['التشغيل الجاف (Dry Running)',p=>!!p.rotary,'لا يوجد سائل يزيّت ويبرّد الأجزاء.','احتكاك وحرارة وتآكل سريع وقد تلتصق الأجزاء (Seizure) خلال دقائق.','تأكد من وجود السائل وفتح صمام السحب، واستعمل حماية المستوى أو الجريان.'],
+blocked:['انسداد خط السحب',p=>p.draw!=='jet','مصفاة (Strainer) متسخة أو صمام شبه مغلق.','ينخفض ضغط السحب والجريان، مع ضجيج واهتزاز وتكهف.','نظّف المصفاة وراقب فرق الضغط عليها، وافتح صمام السحب كاملاً.'],
+slip:['التسرب الداخلي (Slip)',p=>p.k==='pd','زيادة الخلوص بسبب التآكل، أو لزوجة قليلة، أو فرق ضغط كبير.','يرجع جزء من السائل من الدفع إلى السحب فيقل الجريان الفعلي والكفاءة الحجمية.','افحص الخلوصات وبدّل الأجزاء المتآكلة واختر المضخة المناسبة للزوجة.'],
+cav:['التكهف (Cavitation)',p=>p.k==='cf'&&p.draw!=='jet','NPSHa أقل من NPSHr: ضغط عين البشارة ينزل تحت ضغط البخار.','فقاعات تنهار بعنف: صوت كالحصى، اهتزاز، تنقّر البشارة، وهبوط الأداء.','ارفع مستوى خزان السحب، قصّر خط السحب ووسّعه، برّد السائل، وقلل الجريان.'],
+bearing:['ارتفاع حرارة المحامل',p=>p.draw!=='jet','نقص أو تلوث الزيت، عدم محاذاة، أو حمل زائد.','اهتزاز وارتفاع حرارة ثم تلف المحمل وتوقف المضخة.','راقب مستوى الزيت والحرارة والاهتزاز، وافحص المحاذاة.'],
+seal:['تسرب الحشوة الميكانيكية',p=>p.draw!=='jet'&&p.draw!=='recip','تآكل وجهي الحشوة أو تشغيل جاف أو اهتزاز.','تسرب سائل قابل للاشتعال: خطر حريق وتلوث.','أوقف المضخة واعزلها وبدّل الحشوة، وتأكد من منظومة تبريد الحشوة (Flush).']};
+
+/* ---------- المحاكي ---------- */
+let S=null,cv,cx,W=800,H=500;
+function newState(id,keepFault){const p=P[id];return{id,p,on:false,speed:100,sv:100,dv:p.k==='pd'?100:80,relief:true,primed:false,ext:false,dbl:false,fault:keepFault||'',th:0,flowPh:0,Q:0,Pr:0,T:35,trip:'',zoom:1,px:0,py:0,sel:-1,msg:[],n:0}}
+function model(s,dt){
+ const p=s.p,f=s.fault;let n=s.on?s.speed/100:0;s.n+=(n-s.n)*Math.min(1,dt*3);n=s.n<.01?0:s.n;
+ let sv=s.sv/100,dv=s.dv/100;if(f==='deadhead')dv=0;if(f==='blocked')sv=Math.min(sv,.2);
+ let Q=0,Pr=0,msg=[];
+ if(p.k==='pd'){
+  const feed=clamp(sv*1.6,0,1),slip=f==='slip'?.35:.03;
+  if(f==='dry'){Q=0;Pr=0}
+  else if(n){const ideal=p.q*n*feed*(s.dbl?1.9:1);
+   const sys=p.p*.6*(ideal/p.q)**2/Math.max(dv,.02)**2;
+   Pr=Math.min(sys,p.p*1.8);Q=Math.max(0,ideal*(1-slip*(1+Pr/p.p)/1.6));
+   if(Pr>p.p*1.1){if(s.relief){Pr=p.p*1.1;Q*=dv<.03?0:clamp(dv*2,0,1);msg.push('صمام الأمان مفتوح: السائل يرجع إلى السحب.')}
+    else{if(dv<.03)Q=0;msg.push('ضغط خطر! لا يوجد صمام أمان.');s.over=(s.over||0)+dt;if(s.over>2.5){s.on=false;s.n=0;s.trip='تضرر خط الدفع بسبب فرط الضغط. اضغط RESET.'}}}}
+  if(sv<.5&&n)msg.push('السحب مقيّد: المضخة لا تمتلئ (خطر تكهف).');
+ }else{
+  if(n){const air=f==='noprime'||(!s.primed&&p.draw!=='jet'&&p.id!=='vertical');
+   const H0=p.p*1.25*n*n, Hs=p.p*.25, qm=p.q*1.25;
+   const R=(p.p*.55/p.q**2)/Math.max(dv,.001)**2*.8, k=(p.p*.25)/p.q**2;
+   let q=dv<.01?0:Math.sqrt(Math.max(0,H0-Hs)/(k+R));q=Math.min(q,qm*n);
+   Pr=q>0?H0-k*q*q:H0;
+   const npshr=(q/p.q)**2*3+.5, npsha=sv<=0?0:7-(1/Math.max(sv,.1)**2-1)*.6-(f==='cav'?5.5:0)-(f==='blocked'?3:0);
+   s.cav=q>0&&npsha<npshr;
+   if(s.cav){const d=clamp(1-(npshr-npsha)/6,.25,.9);q*=d;Pr*=d;msg.push('تكهف! NPSHa ≈ '+Math.max(0,npsha).toFixed(1)+' m أقل من NPSHr ≈ '+npshr.toFixed(1)+' m')}
+   if(sv<.02){q=0;msg.push('صمام السحب مغلق: المضخة تعمل جافة.')}
+   if(air){q=0;Pr=H0*.03;msg.push('المضخة غير محضّرة (فيها هواء): لا جريان. أوقفها واضغط Priming.')}
+   Q=q;if(!q&&!air&&dv<.01)msg.push(p.draw==='axial'?'محورية مع دفع مغلق: حمل المحرك أقصى ما يمكن!':'الدفع مغلق: يسخن السائل داخل المضخة، لا تُطل هذه الحالة.')}
+  else s.cav=false;
+ }
+ let Tt=35+ (n?10:0);
+ if(n&&(f==='bearing'))Tt=115;if(n&&f==='dry')Tt=160;if(n&&p.k==='cf'&&Q===0)Tt=Math.max(Tt,90);
+ s.T+=(Tt-s.T)*Math.min(1,dt*.35);
+ if(f==='bearing'&&s.T>80)msg.push('حرارة المحامل عالية.');
+ if(f==='seal')msg.push('تسرب من الحشوة الميكانيكية: خطر حريق.');
+ if(f==='dry'&&n)msg.push('تشغيل جاف: حرارة واحتكاك.');
+ if(f==='slip'&&n)msg.push('تسرب داخلي يقلل الجريان الفعلي.');
+ s.Q=Q;s.Pr=Pr;s.msg=msg;
+ s.th+=dt*n*(p.draw==='recip'?3:4);
+ s.flowPh+=dt*(Q/p.q)*.35;
+}
+
+/* ---------- أدوات الرسم ---------- */
+const C={metal:'#8c99ad',dark:'#3d4a63',body:'#c3ccda',liq:'#bfe0fb',hi:'#d9463b',flow:'#0b66c3',ink:'#14213a'};
+function poly(pts,fill,stroke,w){cx.beginPath();pts.forEach((q,i)=>i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.closePath();if(fill){cx.fillStyle=fill;cx.fill()}if(stroke){cx.strokeStyle=stroke;cx.lineWidth=w||3;cx.stroke()}}
+function rect(x,y,w,h,fill,stroke){poly([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],fill,stroke===undefined?C.dark:stroke)}
+function circ(x,y,r,fill,stroke,w){cx.beginPath();cx.arc(x,y,r,0,TAU);if(fill){cx.fillStyle=fill;cx.fill()}if(stroke){cx.strokeStyle=stroke;cx.lineWidth=w||3;cx.stroke()}}
+function line(a,b,c,d,col,w){cx.beginPath();cx.moveTo(a,b);cx.lineTo(c,d);cx.strokeStyle=col;cx.lineWidth=w||3;cx.stroke()}
+function text(t,x,y,col,sz){cx.fillStyle=col||C.ink;cx.font='bold '+(sz||17)+'px Segoe UI,Tahoma,sans-serif';cx.textAlign='center';cx.direction='rtl';cx.fillText(t,x,y)}
+function along(pts,u){let L=[],T=0;for(let i=1;i<pts.length;i++){const l=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);L.push(l);T+=l}let d=u*T,i=0;while(i<L.length-1&&d>L[i])d-=L[i++];const t=L[i]?d/L[i]:0;return[pts[i][0]+(pts[i+1][0]-pts[i][0])*t,pts[i][1]+(pts[i+1][1]-pts[i][1])*t]}
+function dots(pts,ph,n,col,r){for(let i=0;i<n;i++){const q=along(pts,((i/n+ph)%1+1)%1);circ(q[0],q[1],r||5,col||C.flow)}}
+function pipe(pts,w){cx.lineJoin='round';const path=()=>{cx.beginPath();pts.forEach((q,i)=>i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]))};path();cx.strokeStyle=C.dark;cx.lineWidth=(w||44)+6;cx.stroke();path();cx.strokeStyle=C.liq;cx.lineWidth=w||44;cx.stroke()}
+function flowPipe(pts,s){pipe(pts);if(s.fault!=='dry')dots(pts,s.flowPh*2,9)}
+function valve(x,y,frac,label){const c=frac>.02?'#168a52':'#c93434';poly([[x-18,y-14],[x+18,y+14],[x+18,y-14],[x-18,y+14]],c,C.dark,2);line(x,y,x,y-30,C.dark,3);line(x-12,y-30,x+12,y-30,C.dark,4);text(label+' '+Math.round(frac*100)+'%',x,y+40,C.ink,14)}
+function motor(x,y,w,h,on,th){rect(x,y,w,h,on?'#2f7d5b':'#5a6781');for(let i=x+14;i<x+w-8;i+=14)line(i,y+4,i,y+h-4,'#ffffff55',3);text('المحرك M',x+w/2,y+h+22)}
+
+/* ---------- رسم كل مضخة ---------- */
+const D={};
+D.recip=s=>{
+ const id=s.id,th=s.th,pos=Math.cos(th),dis=Math.sin(th)>0; /* pos يتناقص = المكبس يتقدم لليسار */
+ const run=s.n>.01&&s.fault!=='dry';
+ const x=430+pos*55; /* المكبس */
+ const sOpen=run&&!dis, dOpen=run&&dis&&(s.dv>0&&s.fault!=='deadhead'||s.relief);
+ const port=(cxp,open,top)=>{const y=top?170:330;rect(cxp-24,y-30,48,60,C.liq);circ(cxp,y+(open?-14:8),15,open?'#168a52':'#c93434',C.dark);line(cxp-24,y+22,cxp-10,y+22,C.dark,5);line(cxp+10,y+22,cxp+24,y+22,C.dark,5)};
+ pipe([[60,430],[265,430],[265,355]]);pipe([[265,145],[265,70],[60,70]]);
+ if(sOpen)dots([[60,430],[265,430],[265,260],[340,250]],th/6,9);
+ if(dOpen)dots([[340,250],[265,240],[265,70],[60,70]],th/6,9);
+ rect(235,200,x-235,100,C.liq,null);
+ if(s.dbl&&id!=='diaphragm'){rect(x+40,200,530-x-40,100,C.liq,null);pipe([[265,430],[505,430],[505,300]],26);pipe([[505,200],[505,70],[265,70]],26);if(run){dots(dis?[[265,430],[505,430],[505,270]]:[[505,250],[505,70],[265,70]],th/6,7)}text('دفع',505,190,dis?'#168a52':C.hi,13);text('سحب',505,322,dis?'#168a52':C.hi,13)}
+ line(235,200,540,200,C.dark,8);line(235,300,540,300,C.dark,8);line(235,200,235,300,C.dark,8);
+ port(265,sOpen,false);port(265,dOpen,true);
+ const cy=660,r=55,pinx=cy+Math.cos(th)*r,piny=250+Math.sin(th)*r;
+ if(id==='diaphragm'){const bx=430+pos*35;rect(235,200,bx-235,100,C.liq,null);cx.beginPath();cx.moveTo(430,195);cx.quadraticCurveTo(bx+pos*35,250,430,305);cx.strokeStyle='#b4532a';cx.lineWidth=10;cx.stroke();rect(bx-4,235,14,30,C.metal);line(bx+10,250,pinx-40,250,C.metal,14);rect(425,185,14,20,C.dark);rect(425,295,14,20,C.dark);text('غشاء',450,180)}
+ else if(id==='plunger'){rect(x-90,222,200,56,'#e3e8ef');rect(470,200,44,24,'#6b4f2a');rect(470,276,44,24,'#6b4f2a');line(x+110,250,pinx-60,250,C.metal,14);text('صندوق الحشوات',492,330,C.ink,13)}
+ else{rect(x,206,40,88,C.metal);line(x+10,206,x+10,294,C.ink,5);line(x+28,206,x+28,294,C.ink,5);line(x+40,250,pinx-60,250,C.metal,14)}
+ const jx=(id==='diaphragm'?430+pos*35+180:x+180);
+ line(id==='diaphragm'?430+pos*35:x+40,250,jx,250,C.metal,12);line(jx,250,pinx,piny,C.dark,11);
+ circ(cy,250,r+14,null,C.metal,6);line(cy,250,pinx,piny,C.dark,14);circ(cy,250,9,C.ink);circ(pinx,piny,8,C.hi);circ(jx,250,8,C.ink);
+ text(!run?'متوقفة':dis?'← شوط الدفع Discharge':'شوط السحب Suction →',400,130,dis?C.hi:C.flow,20);
+ text('خط الدفع',190,35);text('خط السحب',190,485);
+ valve(110,70,s.fault==='deadhead'?0:s.dv/100,'دفع');valve(110,430,s.sv/100,'سحب');
+ s.stage=run?(dis?1:0):-1;
+};
+function ports(s){flowPipe([[40,260],[250,260]],s);flowPipe([[550,260],[760,260]],s);valve(90,260,s.sv/100,'سحب');valve(710,260,s.fault==='deadhead'?0:s.dv/100,'دفع');text('خط السحب',150,215);text('خط الدفع',650,215)}
+function gearShape(x,y,r,a,n,col){const pts=[];for(let i=0;i<n*4;i++){const rr=(i%4<2)?r:r-17,t=a+i/(n*4)*TAU;pts.push([x+Math.cos(t)*rr,y+Math.sin(t)*rr])}poly(pts,col,C.ink,2);circ(x,y,14,C.dark)}
+/* مساران حول المحيط: علوي وسفلي */
+function around(y,r,top){const a=[[250,260]];for(let i=0;i<=12;i++){const t=top?Math.PI*.75+i/12*Math.PI*1.5:Math.PI*1.25-i/12*Math.PI*1.5;a.push([400+Math.cos(t)*r,y+Math.sin(t)*r])}a.push([550,260]);return a}
+function casing8(){[195,325].forEach(y=>circ(400,y,96,null,C.dark,12));rect(240,225,320,70,C.liq,null);[195,325].forEach(y=>circ(400,y,90,C.liq))}
+D.gear=s=>{ports(s);casing8();const a=s.th*.6;gearShape(400,195,82,a,10,C.metal);gearShape(400,325,82,-a+Math.PI/10,10,'#a9b4c6');
+ if(s.fault!=='dry'){dots(around(195,76,true),s.flowPh,13);dots(around(325,76,false),s.flowPh,13)}
+ text('↻',400,203,'#fff',28);text('↺',400,333,'#fff',28)};
+D.lobe=s=>{ports(s);casing8();const a=s.th*.6;
+ const lobe=(y,a,col)=>{const pts=[];for(let i=0;i<72;i++){const t=i/72*TAU,rr=34+54*Math.pow(Math.abs(Math.cos((t-a)*1.5)),1.3);pts.push([400+Math.cos(t)*rr,y+Math.sin(t)*rr])}poly(pts,col,C.ink,2);circ(400,y,12,C.dark)};
+ lobe(195,a,C.metal);lobe(325,-a+Math.PI/3,'#a9b4c6');
+ if(s.fault!=='dry'){dots(around(195,90,true),s.flowPh,10,C.flow,7);dots(around(325,90,false),s.flowPh,10,C.flow,7)}};
+D.vane=s=>{ports(s);circ(400,260,150,C.liq,C.dark,12);const rx=400,ry=228,a=s.th*.6,tips=[];
+ for(let i=0;i<8;i++){const t=a+i*TAU/8,c=Math.cos(t),sn=Math.sin(t),ox=rx-400,oy=ry-260,b=ox*c+oy*sn,d=-b+Math.sqrt(b*b-(ox*ox+oy*oy-144*144));tips.push([rx+c*d,ry+sn*d])}
+ if(s.fault!=='dry')for(let i=0;i<8;i++){const t=a+(i+.5)*TAU/8,c=Math.cos(t),sn=Math.sin(t),b=-32*sn,d=-b+Math.sqrt(b*b-(32*32-144*144));if(d>118){const m=(110+d)/2;circ(rx+c*m,ry+sn*m,clamp((d-110)/5,3,11),C.flow)}}
+ circ(rx,ry,110,C.metal,C.ink,3);tips.forEach(q=>line(rx+(q[0]-rx)*.45,ry+(q[1]-ry)*.45,q[0],q[1],'#7a3b12',9));circ(rx,ry,18,C.dark);text('دوار لا مركزي ↻',400,200,'#fff',15)};
+D.screw=s=>{flowPipe([[40,260],[200,260]],s);flowPipe([[600,260],[760,260]],s);rect(170,155,460,210,C.liq);
+ [[215,0,C.metal],[305,Math.PI,'#a9b4c6']].forEach(([y,o,col])=>{rect(130,y-12,540,24,C.dark,null);for(let x=200;x<600;x+=45){const sh=((s.th*7+(o?22:0))%45);const X=x+sh-22;if(X<180||X>600)continue;poly([[X,y-50],[X+18,y-50],[X+30,y+50],[X+12,y+50]],col,C.ink,2)}});
+ if(s.fault!=='dry'){dots([[200,260],[600,260]],s.flowPh*2,9,C.flow,8);dots([[200,170],[600,170]],s.flowPh*2,10);dots([[200,350],[600,350]],s.flowPh*2,10)}
+ motor(30,315,100,75,s.on,s.th);line(130,305,200,305,C.dark,14);valve(90,260,s.sv/100,'سحب');valve(710,260,s.fault==='deadhead'?0:s.dv/100,'دفع');text('حركة محورية ←  →  من المدخل إلى المخرج',400,130)};
+function impeller(x,y,r,a){circ(x,y,r,'#a9b4c6',C.ink,3);for(let i=0;i<6;i++){const t=a+i*TAU/6;cx.beginPath();for(let k=0;k<=10;k++){const rr=r*.28+r*.7*k/10,tt=t-k/10*1.1;const X=x+Math.cos(tt)*rr,Y=y+Math.sin(tt)*rr;k?cx.lineTo(X,Y):cx.moveTo(X,Y)}cx.strokeStyle=C.dark;cx.lineWidth=7;cx.stroke()}circ(x,y,r*.28,C.liq,C.ink,3)}
+D.cent=s=>{const x=300,y=260,a=s.th*1.2;
+ const vol=[];for(let i=0;i<=40;i++){const t=-Math.PI/2+i/40*TAU,r=132+i/40*48;vol.push([x+Math.cos(t)*r,y+Math.sin(t)*r])}
+ flowPipe([[420,110],[420,55],[600,55]],s);
+ poly(vol.concat([[x+10,80],[445,80],[445,180]]),C.liq,C.dark,9);
+ for(let i=0;i<9;i++){const t=i*TAU/9;line(x+Math.cos(t)*108,y+Math.sin(t)*108,x+Math.cos(t+.3)*128,y+Math.sin(t+.3)*128,'#64748b',6)}
+ impeller(x,y,100,a);circ(x,y,55,null,'#b4532a',3);
+ flowPipe([[40,260],[x-18,260]],s);
+ if(s.Q>0){for(let k=0;k<6;k++)for(let j=0;j<3;j++){const u=(s.flowPh*3+j/3+k/18)%1,r=28+u*105,t=a+k*TAU/6-u*.5;circ(x+Math.cos(t)*r,y+Math.sin(t)*r,3+2*(1-u),u>.7?C.hi:C.flow)}
+  const out=[];for(let i=0;i<=20;i++){const t=Math.PI*.75+i/20*Math.PI*1.1,r=137+i/20*30;out.push([x+Math.cos(t)*r,y+Math.sin(t)*r])}out.push([420,130],[420,60]);dots(out,s.flowPh*1.5,12,C.hi)}
+ rect(432,240,170,40,C.metal);rect(465,222,28,76,'#b4532a');rect(530,218,30,22,'#d9a21b');rect(530,280,30,22,'#d9a21b');motor(615,200,150,120,s.on);
+ line(x+40,260,615,260,C.ink,3);
+ valve(120,260,s.sv/100,'سحب');valve(540,55,s.dv/100,'دفع');text('خط السحب',80,210);text('خط الدفع',650,35);
+ text('أزرق: سرعة/ضغط منخفض — أحمر: ضغط أعلى',400,480,C.ink,15);
+ if(s.cav)for(let i=0;i<14;i++){const t=i*2.4+s.th,r=25+(i*13+s.th*30)%55;circ(x+Math.cos(t)*r,y+Math.sin(t)*r,3+i%4,'#fff',C.hi,2)}
+ s.stage=s.Q>0?Math.floor(s.th/5)%6:-1};
+D.multi=s=>{flowPipe([[40,260],[140,260],[140,200],[170,200]],s);rect(150,140,420,240,'#e3e8ef');
+ const path=[[40,260],[140,260],[140,220],[180,240]];
+ for(let i=0;i<4;i++){const x=200+i*100,pv=s.Pr*(i+1)/4;rect(x-42,150,92,220,`rgba(217,70,59,${clamp(pv/s.p.p,0,1)*.45+.08})`);impeller(x,260,38,s.th);
+  path.push([x-25,260],[x,185],[x+40,200],[x+48,340],[x+70,340],[x+75,265]);text('م'+(i+1),x,135);text(pv.toFixed(1)+' bar',x,400,C.ink,15)}
+ flowPipe([[550,175],[550,80],[700,80]],s);path.push([550,175],[550,80],[700,80]);if(s.Q>0)dots(path,s.flowPh*.5,45,C.flow,4);
+ line(150,260,665,260,C.ink,6);rect(560,240,26,40,'#b4532a');motor(665,215,120,90,s.on);
+ valve(90,260,s.sv/100,'سحب');valve(650,80,s.dv/100,'دفع');text('الضغط يتراكم من مرحلة إلى أخرى →',350,450)};
+D.orient=s=>{const v=s.p.orient==='v';
+ if(!v){rect(130,420,590,30,'#5a6781');rect(230,385,60,35,C.metal);rect(560,385,60,35,C.metal);
+  flowPipe([[60,330],[250,330]],s);flowPipe([[275,300],[275,150],[120,150]],s);circ(275,330,70,C.liq,C.dark,8);impeller(275,330,45,s.th);
+  rect(340,310,100,40,C.metal);rect(440,305,30,50,'#d9a21b');motor(510,280,160,105,s.on);line(345,330,510,330,C.ink,8);
+  valve(110,330,s.sv/100,'سحب');valve(170,150,s.dv/100,'دفع');text('محور أفقي ↔',450,240,C.flow,22)}
+ else{rect(150,300,500,180,'#9fd0f5');line(150,300,650,300,C.flow,4);line(150,180,150,480,C.dark,10);line(650,180,650,480,C.dark,10);line(150,480,650,480,C.dark,10);rect(150,160,500,20,C.metal);
+  flowPipe([[440,415],[500,415],[500,100],[700,100]],s);circ(400,415,52,C.liq,C.dark,7);impeller(400,415,34,s.th);
+  if(s.Q>0){dots([[220,470],[400,462],[400,425]],s.flowPh*2,7);dots([[580,470],[400,462]],s.flowPh*2,4)}
+  line(400,115,400,410,C.ink,9);rect(385,278,30,24,'#d9a21b');rect(345,35,110,95,s.on?'#2f7d5b':'#5a6781');text('المحرك M',400,55,'#fff');
+  valve(620,100,s.dv/100,'دفع');text('محور عمودي ↕',260,100,C.flow,22);text('مستوى السائل',220,292,C.ink,14)}};
+function tube(s){rect(100,170,560,180,C.liq);line(100,170,660,170,C.dark,10);line(100,350,660,350,C.dark,10);flowPipe([[30,260],[100,260]],s);flowPipe([[660,260],[780,260]],s)}
+D.axial=s=>{tube(s);line(360,260,700,260,C.ink,14);
+ for(let i=0;i<4;i++){const t=s.th*1.5+i*TAU/4,h=Math.sin(t)*82,w=16+Math.abs(Math.cos(t))*22;poly([[355,260],[370-w,260+h*.7],[368,260+h],[370+w,260+h*.8]],C.metal,C.ink,2)}
+ poly([[375,240],[325,260],[375,280]],C.dark);for(let y=185;y<=335;y+=30){line(455,y+12,495,y-8,'#64748b',8)}
+ if(s.Q>0)for(let y=190;y<=330;y+=35)dots([[100,y],[660,y]],s.flowPh*2+y/90,9,C.flow);
+ motor(690,215,90,90,s.on);valve(90,260,s.sv/100,'سحب');valve(670,260,s.dv/100,'دفع');text('الجريان موازٍ للمحور →',300,140)};
+D.mixed=s=>{rect(100,200,130,120,C.liq,null);poly([[220,200],[380,110],[620,170],[620,350],[380,410],[220,320]],C.liq,C.dark,9);flowPipe([[30,260],[215,260]],s);flowPipe([[615,260],[780,260]],s);
+ poly([[260,245],[390,160],[410,260],[390,360],[260,275]],'#a9b4c6',C.ink,3);
+ for(let i=0;i<4;i++){const u=((s.th/4+i/4)%1),h=(u-.5)*2;cx.beginPath();cx.moveTo(275,260+h*14);cx.quadraticCurveTo(340,260+h*40,398,260+h*95);cx.strokeStyle=C.dark;cx.lineWidth=7;cx.stroke()}
+ [[440,150],[440,370]].forEach(([x,y],i)=>{for(let k=0;k<3;k++)line(x+k*30,y+(i?-8:8)+k*(i?-5:5),x+k*30+25,y+(i?-18:18)+k*(i?-5:5),'#64748b',7)});
+ line(400,260,690,260,C.ink,14);motor(690,215,90,90,s.on);
+ if(s.Q>0){dots([[110,245],[255,235],[420,140],[600,220],[700,250]],s.flowPh*2,13);dots([[110,275],[255,285],[420,380],[600,300],[700,270]],s.flowPh*2,13)}
+ valve(90,260,s.sv/100,'سحب');valve(645,260,s.dv/100,'دفع');text('اتجاه الخروج مائل (قطري + محوري) ↗',330,80)};
+D.jet=s=>{flowPipe([[300,480],[300,320]],s);poly([[240,185],[340,185],[390,235],[500,235],[660,190],[760,190],[760,330],[660,330],[500,285],[390,285],[340,335],[240,335]],C.liq,C.dark,8);rect(280,331,40,10,C.liq,null);
+ pipe([[30,260],[180,260]],60);poly([[170,225],[220,225],[300,250],[300,270],[220,295],[170,295]],'#a9b4c6',C.ink,3);
+ if(s.Q>0){dots([[30,260],[200,260],[300,260],[390,260],[500,260],[760,260]],s.flowPh*3,22,C.hi);dots([[300,480],[300,330],[340,295],[420,275],[500,278],[650,310],[760,310]],s.flowPh*2,15);dots([[300,480],[300,320],[340,230],[420,245],[500,242],[650,210],[760,210]],s.flowPh*2,15)}
+ valve(100,260,s.dv/100,'محرك');valve(300,385,s.sv/100,'سحب');text('فوهة Nozzle',220,170);text('الخلط',445,220);text('الناشر Diffuser',610,170);text('أحمر: السائل المحرك — أزرق: المسحوب',560,450,C.ink,15)};
+
+function exterior(s){const p=s.p,x=s.on?Math.sin(s.th*20)*.8:0;cx.save();cx.translate(x,0);
+ rect(120,410,560,30,'#5a6781');
+ if(p.id==='vertical'){rect(340,60,120,110,'#2f7d5b');rect(370,170,60,190,C.metal);circ(400,375,62,C.body,C.dark,6);pipe([[455,375],[540,375],[540,120],[700,120]])}
+ else if(p.draw==='jet'){poly([[200,220],[350,220],[390,240],[500,240],[650,205],[700,205],[700,315],[650,315],[500,280],[390,280],[350,300],[200,300]],C.body,C.dark,6);pipe([[60,260],[200,260]]);pipe([[290,400],[290,300]])}
+ else{motor(490,270,180,120,s.on);rect(400,310,95,35,C.metal);
+  if(p.draw==='recip'){rect(180,250,230,150,C.body);rect(140,270,45,100,C.metal);circ(445,330,50,C.metal,C.dark);pipe([[220,250],[220,130],[90,130]]);pipe([[150,370],[60,370]])}
+  else if(p.draw==='multi'){for(let i=0;i<4;i++)rect(170+i*58,250,52,160,C.body);pipe([[170,320],[60,320]]);pipe([[370,250],[370,140],[520,140]])}
+  else if(p.draw==='axial'||p.draw==='mixed'||p.draw==='screw'){rect(170,265,240,130,C.body);rect(160,255,20,150,C.metal);rect(400,255,20,150,C.metal);pipe([[60,330],[165,330]]);pipe([[370,265],[370,150],[520,150]])}
+  else{circ(290,325,95,C.body,C.dark,6);circ(290,325,35,C.metal,C.dark);pipe([[195,325],[60,325]]);pipe([[330,245],[330,130],[480,130]])}}
+ cx.restore();text(p.e+' — المنظر الخارجي',400,35,C.ink,20);text(s.on?'● تعمل':'○ متوقفة',400,475,s.on?'#168a52':C.hi)}
+
+function overlay(s){const f=s.fault,hot=s.T>70;
+ if(hot){cx.fillStyle=`rgba(220,50,40,${clamp((s.T-70)/250,0,.3)*(1+Math.sin(performance.now()/200)*.4)})`;cx.fillRect(0,0,W,H)}
+ if(f==='seal'&&!s.ext){const [x,y]=s.p.draw==='cent'?[478,298]:[430,370];for(let i=0;i<5;i++){const u=(performance.now()/900+i/5)%1;circ(x+i%2*6,y+u*110,5,'#b4532a')}text('تسرب!',x+55,y+40,C.hi)}
+ if(f==='blocked'){text('✖ انسداد',150,310,C.hi,20)}
+ if(f==='dry')text('لا يوجد سائل!',400,90,C.hi,22);
+ const sp=s.p.parts[s.sel];if(sp&&!s.ext){const r=22+Math.sin(performance.now()/200)*4;circ(sp[3],sp[4],r,null,'#e8890c',5)}
+ if(!s.ext)s.p.parts.forEach((q,i)=>{circ(q[3],q[4],11,i===s.sel?'#e8890c':'#0f2447','#fff',2);cx.direction='ltr';cx.fillStyle='#fff';cx.font='bold 13px sans-serif';cx.textAlign='center';cx.fillText(i+1,q[3],q[4]+5)})}
+function paint(){const s=S;cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);const k=cv.width/W;cx.setTransform(k*s.zoom,0,0,k*s.zoom,k*(W/2*(1-s.zoom)+s.px),k*(H/2*(1-s.zoom)+s.py));
+ cx.lineCap='butt';s.ext?exterior(s):D[s.p.draw](s);overlay(s)}
+
+/* ---------- واجهة المحاكي ---------- */
+function simHTML(id){const p=P[id];return`<div class="row" id="views"><button data-v="0" class="on">مقطع داخلي Cutaway</button><button data-v="1">منظر خارجي</button>${p.draw==='recip'&&id!=='diaphragm'?'<button id="dbl">فعل أحادي</button>':''}</div>
+<div class="stage" style="margin-top:8px"><canvas width="1200" height="750"></canvas><div class="zoom"><button id="zi" aria-label="تكبير">＋</button><button id="zo" aria-label="تصغير">－</button><button id="zr">⟲</button></div></div>
+<div class="row" style="margin-top:10px"><button class="go" id="start">▶ START</button><button class="stop" id="stop">■ STOP</button><button id="reset">↺ RESET</button>
+${p.k==='cf'&&p.draw!=='jet'&&id!=='vertical'?'<button id="prime">💧 تحضير Priming</button>':''}${p.k==='pd'?'<button id="relief" class="on">صمام الأمان: مركّب</button>':''}</div>
+<label class="sl"><span>${p.draw==='jet'?'ضغط السائل المحرك':'السرعة SPEED'}</span><input type="range" id="speed" min="20" max="120" value="100"><b id="v_speed"></b></label>
+<label class="sl"><span>صمام السحب SUCTION</span><input type="range" id="sv" min="0" max="100"><b id="v_sv"></b></label>
+<label class="sl"><span>${p.draw==='jet'?'صمام السائل المحرك':'صمام الدفع DISCHARGE'}</span><input type="range" id="dv" min="0" max="100"><b id="v_dv"></b></label>
+<div class="gauges" id="gauges"></div><div id="alarms"></div><div class="stepnow" id="step"></div>
+<p class="mute">القيم افتراضية تعليمية وليست بيانات تصميمية أو تشغيلية. اسحب الرسم للتحريك، واضغط الأرقام لمعرفة الأجزاء.</p>`}
+function syncUI(){const s=S;['sv','dv','speed'].forEach(k=>{$('#'+k).value=s[k];$('#v_'+k).textContent=s[k]+'%'})}
+function mountSim(id,fault){S=newState(id,fault);if(fault){S.primed=fault!=='noprime';if(fault==='deadhead')S.dv=0;S.on=true}
+ cv=$('canvas');cx=cv.getContext('2d');syncUI();
+ ['sv','dv','speed'].forEach(k=>$('#'+k).oninput=e=>{S[k]=+e.target.value;$('#v_'+k).textContent=S[k]+'%'});
+ $('#start').onclick=()=>{if(!S.trip)S.on=true};$('#stop').onclick=()=>S.on=false;
+ $('#reset').onclick=()=>{$('#simbox').innerHTML=simHTML(id);mountSim(id,fault);if(fault){S.on=false}};
+ const pr=$('#prime');if(pr){const up=()=>{pr.classList.toggle('on',S.primed);pr.textContent=S.primed?'💧 محضّرة ✓':'💧 تحضير Priming'};up();pr.onclick=()=>{if(S.on)return;S.primed=true;up()}}
+ const rl=$('#relief');if(rl)rl.onclick=()=>{S.relief=!S.relief;rl.classList.toggle('on',S.relief);rl.textContent='صمام الأمان: '+(S.relief?'مركّب':'غير موجود')};
+ const db=$('#dbl');if(db)db.onclick=()=>{S.dbl=!S.dbl;db.classList.toggle('on',S.dbl);db.textContent=S.dbl?'فعل مزدوج':'فعل أحادي'};
+ $('#views').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.ext=b.dataset.v==='1';$('#views').querySelectorAll('[data-v]').forEach(x=>x.classList.toggle('on',x===b))});
+ $('#zi').onclick=()=>S.zoom=clamp(S.zoom*1.25,.7,3);$('#zo').onclick=()=>S.zoom=clamp(S.zoom/1.25,.7,3);$('#zr').onclick=()=>{S.zoom=1;S.px=S.py=0};
+ let drag=null,moved=0;const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]};
+ cv.onpointerdown=e=>{drag=pos(e);moved=0;cv.setPointerCapture(e.pointerId)};
+ cv.onpointermove=e=>{if(!drag)return;const q=pos(e),dx=q[0]-drag[0],dy=q[1]-drag[1];moved+=Math.abs(dx)+Math.abs(dy);S.px+=dx;S.py+=dy;drag=q};
+ cv.onpointerup=e=>{drag=null;if(moved>12||S.ext)return;const q=pos(e),x=(q[0]-S.px-W/2*(1-S.zoom))/S.zoom,y=(q[1]-S.py-H/2*(1-S.zoom))/S.zoom;const i=S.p.parts.findIndex(a=>Math.hypot(a[3]-x,a[4]-y)<24);if(i>=0)selPart(i)};
+ $('#gauges').innerHTML=['معدل الجريان FLOW','الضغط PRESSURE','السرعة RPM','الحرارة TEMP','المحرك MOTOR','المضخة PUMP','صمام السحب','صمام الدفع'].map(t=>`<div class="g"><small>${t}</small><b></b></div>`).join('');
+}
+function selPart(i){S.sel=i;const q=S.p.parts[i],el=$('#partinfo');if(el){el.innerHTML=`<b>${i+1}. ${q[0]} — ${q[1]}</b><br>${q[2]}`}}
+let lastHud=0;
+function hud(){const s=S,p=s.p,b=document.querySelectorAll('#gauges b');
+ const open=(v)=>v>0?'مفتوح':'مغلق';let sO=open(s.sv),dO=open(s.fault==='deadhead'?0:s.dv);
+ if(p.draw==='recip'&&s.stage>=0){sO=s.stage?'مغلق (شوط)':'مفتوح (شوط)';dO=s.stage&&(s.Q>0||s.relief)?'مفتوح (شوط)':'مغلق (شوط)'}
+ [s.Q.toFixed(p.q<50?1:0)+' m³/h',s.Pr.toFixed(p.p<5?2:1)+' bar',p.rpm?Math.round(p.rpm*s.n)+' rpm':'بلا دوران',Math.round(s.T)+' °C',s.on?'يعمل ON':'متوقف OFF',s.trip?'متضررة':!s.on?'متوقفة':s.msg.length?'إنذار':'طبيعية',sO,dO].forEach((v,i)=>{if(b[i].textContent!==v)b[i].textContent=v});
+ const al=(s.trip?[s.trip]:s.msg).map(m=>`<div class="alarm">⚠ ${m}</div>`).join('');if($('#alarms').innerHTML!==al)$('#alarms').innerHTML=al;
+ let t;const steps=p.draw==='recip'?RECIP_STEPS:p.rotary?ROT_STEPS:p.draw==='cent'?CENT_STEPS:null;
+ if(!s.on)t='اضغط START لبدء التشغيل'+($('#prime')&&!s.primed?' (حضّر المضخة أولاً 💧).':'.');
+ else if(steps){const i=p.rotary?Math.floor(s.th/5)%4:s.stage;t=i>=0?steps[i]:'لا يوجد جريان حالياً — راجع الإنذارات وصمامي السحب والدفع.'}
+ else t=s.Q>0?p.d:'لا يوجد جريان حالياً — راجع الإنذارات والصمامات.';
+ if($('#step').textContent!==t)$('#step').textContent=t}
+let prev=performance.now();
+function loop(now){const dt=Math.min(.05,Math.max(0,(now-prev)/1000));prev=now;if(S&&cv&&cv.isConnected){model(S,dt);paint();if(now-lastHud>150){hud();lastHud=now}}requestAnimationFrame(loop)}
+
+/* ---------- الصفحات ---------- */
+const PAGES=[['home','تصنيف المضخات'],['faults','مختبر الأعطال والسلامة'],['compare','مقارنة المضخات'],['select','اختيار المضخة'],['quiz','الاختبار MCQ']];
+function nav(cur){const groups=[G1,G2,G3,G4];$('#links').innerHTML=PAGES.map(([i,t])=>`<a href="#${i}" class="${cur===i?'on':''}">${t}</a>`).join('')+groups.map(g=>`<h3>${g}</h3>`+IDS.filter(i=>P[i].g===g).map(i=>`<a href="#${i}" class="${cur===i?'on':''}">${IDS.indexOf(i)+1}. ${P[i].n}</a>`).join('')).join('')}
+const R={};
+R.home=()=>`<h1>تصنيف المضخات في الصناعات النفطية</h1><p class="mute">اختر أي مضخة، حضّرها وشغّلها، وغيّر السرعة والصمامات وراقب النتيجة.</p>
+<div class="card"><h2>شجرة التصنيف</h2><table><tr><th>المجموعة</th><th>القسم</th><th>المبدأ</th></tr><tr><td rowspan="2">الإزاحة الموجبة<br>Positive Displacement</td><td>ترددية Reciprocating</td><td rowspan="2">تحبس حجماً محدداً من السائل وتزيحه، فالتصريف يعتمد على السرعة غالباً.</td></tr><tr><td>دوارة Rotary</td></tr><tr><td rowspan="2">حركية<br>Dynamic / Kinetic</td><td>طرد مركزي Centrifugal</td><td rowspan="2">تعطي السائل سرعة ثم تحولها إلى ضغط، فالتصريف يتأثر بمقاومة المنظومة.</td></tr><tr><td>خاصة Special</td></tr></table></div>
+`+[G1,G2,G3,G4].map(g=>`<div class="card"><h2>${g}</h2><div class="tiles">${IDS.filter(i=>P[i].g===g).map(i=>`<a href="#${i}"><b>${IDS.indexOf(i)+1}. ${P[i].n}</b><br><span class="mute">${P[i].e}</span></a>`).join('')}</div></div>`).join('')+'<div class="card mute">المضخات متعددة المراحل والأفقية والعمودية تصنيفات حسب عدد المراحل أو وضعية التركيب، وليست مبادئ عمل مستقلة.</div>';
+function pumpPage(id){const p=P[id];return`<h1>${p.n} <span class="mute">${p.e}</span></h1><p><span class="badge">${p.g}</span> ${p.note?`<span class="badge">${p.note}</span>`:''}</p>
+<div class="card" id="simbox">${simHTML(id)}</div>
+<div class="card"><h2>أجزاء المضخة (اضغط على الجزء)</h2><div class="stepnow" id="partinfo">اختر جزءاً ليظهر شرحه ويتحدد على الرسم.</div><div class="parts" style="margin-top:8px">${p.parts.map((q,i)=>`<button data-part="${i}">${i+1}. ${q[0]}<br><small class="mute">${q[1]}</small></button>`).join('')}</div></div>
+<div class="card"><h2>آلية العمل</h2><p>${p.d}</p>${(p.draw==='recip'?RECIP_STEPS:p.rotary?ROT_STEPS:p.k==='cf'&&['cent','multi','orient'].includes(p.draw)?CENT_STEPS:[]).map(t=>`<p>• ${t}</p>`).join('')}
+${p.draw==='recip'&&id!=='diaphragm'?'<p><b>أحادية الفعل:</b> تدفع بوجه واحد للمكبس، مرة كل دورة. <b>مزدوجة الفعل:</b> تسحب بوجه وتدفع بالآخر بنفس الوقت، فالتصريف تقريباً ضعف وأكثر انتظاماً. (الزر أعلى الرسم للمقارنة؛ عملياً المزدوجة أشيع في المكبسية.)</p>':''}
+${p.extra?'<p class="mute">شرح هندسي تكميلي مضاف لهذا النوع.</p>':''}</div>
+<div class="card"><h2>التطبيقات في المصافي</h2><p>${p.use}</p></div>
+${p.k==='cf'&&p.draw!=='jet'?'<div class="card"><h2>تسلسل التشغيل العام</h2><p>١. افحص الزيت والقارنة والحواجز. ٢. افتح صمام السحب كاملاً. ٣. املأ المضخة واطرد الهواء. ٤. '+(p.draw==='axial'?'افتح صمام الدفع (المحورية لا تُقلع ودفعها مغلق).':'أبقِ صمام الدفع مغلقاً أو شبه مغلق.')+' ٥. شغّل المحرك. ٦. '+(p.draw==='axial'?'اضبط الجريان.':'افتح الدفع تدريجياً.')+' ٧. راقب الضغط والاهتزاز والحرارة.</p><p class="mute">التشغيل الفعلي يتبع تعليمات المصنع ونظام التشغيل المعتمد.</p></div>':''}
+${p.k==='pd'?'<div class="card"><h2>⚠ السلامة</h2><p>صمام الأمان (Relief Valve) على خط الدفع ضروري، ولا يجوز تشغيل المضخة وخط الدفع مغلق. ابدأ وصمامي السحب والدفع مفتوحين.</p></div>':''}`}
+R.faults=()=>`<h1>مختبر الأعطال والسلامة</h1><div class="card"><div class="row">${Object.entries(F).map(([k,f],i)=>`<button data-fault="${k}">${i+1}. ${f[0]}</button>`).join('')}</div></div><div id="fbox"><div class="card mute">اختر عطلاً لتشاهد تأثيره.</div></div>`;
+function showFault(k){const f=F[k],ids=IDS.filter(i=>f[1](P[i])),first={noprime:'single',deadhead:'gear',dry:'gear',blocked:'single',slip:'gear',cav:'single',bearing:'single',seal:'single'}[k];
+ const run=id=>{$('#fsim').innerHTML=`<div class="card" id="simbox">${simHTML(id)}</div>`;mountSim(id,k)};
+ $('#fbox').innerHTML=`<div class="card"><h2>${f[0]}</h2><p><b>السبب:</b> ${f[2]}</p><p><b>النتيجة:</b> ${f[3]}</p><p><b>الوقاية:</b> ${f[4]}</p><div class="row"><span>المضخة:</span><select id="fp">${ids.map(i=>`<option value="${i}" ${i===first?'selected':''}>${P[i].n}</option>`).join('')}</select></div></div><div id="fsim"></div>`;
+ $('#fp').onchange=e=>run(e.target.value);run(first)}
+const CMP=['التركيب','الوزن','التصريف والضغط','المساحة والأساس','التآكل وكلفة الصيانة','السرعة الدورانية','طبيعة التدفق','الغرفة الهوائية','التحضير Priming','الكفاءة'];
+const T_R=['معقد: صمامات ومرفق وأجزاء كثيرة','ثقيلة','تصريف صغير وضغط عالٍ','مساحة كبيرة وأساس قوي','تآكل أكثر وصيانة أغلى','منخفضة','نابض (متقطع)','تحتاجها غالباً لتخميد النبضات','ذاتية التحضير غالباً','عالية خاصة عند الضغط العالي'];
+const T_PL=T_R.slice();T_PL[2]='تصريف صغير جداً وضغط عالٍ جداً';
+const T_D=['بسيط نسبياً: غشاء وصمامان','خفيفة إلى متوسطة','تصريف صغير وضغط منخفض إلى متوسط','صغيرة','الغشاء والصمامات تُبدّل دورياً','منخفضة','نابض','قد تحتاج مخمّد نبضات','ذاتية التحضير','منخفضة إلى متوسطة'];
+const T_ROT=['بسيط: بلا صمامات سحب ودفع غالباً','خفيفة إلى متوسطة','تصريف متوسط وضغط متوسط إلى عالٍ','صغيرة','تآكل الخلوصات خاصة مع المواد الصلبة','متوسطة','شبه منتظم','لا تحتاج عادة','ذاتية التحضير بدرجة كبيرة','عالية مع السوائل اللزجة'];
+const T_C=['بسيط: بشارة وعمود بلا صمامات داخلية','خفيفة','تصريف كبير وضغط متوسط','مساحة صغيرة وأساس بسيط','تآكل قليل وصيانة رخيصة','عالية، ربط مباشر بالمحرك','مستمر ومنتظم','لا تحتاج','تحتاج تحضيراً','جيدة قرب نقطة التصميم، وتقل مع اللزوجة'];
+function traits(id){const p=P[id];if(id==='piston')return T_R;if(id==='plunger')return T_PL;if(id==='diaphragm')return T_D;if(p.rotary)return T_ROT;const t=T_C.slice();
+ if(id==='multi')t[2]='تصريف متوسط إلى كبير وضغط عالٍ';if(id==='axial')t[2]='تصريف هائل وضغط منخفض جداً';if(id==='mixed')t[2]='تصريف كبير جداً وضغط منخفض إلى متوسط';if(id==='jet'){t[0]='بلا أجزاء متحركة';t[2]='تصريف وضغط محدودان';t[5]='لا يوجد دوران';t[8]='تحتاج سائلاً محركاً';t[9]='منخفضة'}if(id==='vertical')t[3]='أقل مساحة أرضية';if(id==='vertical')t[8]='لا تحتاج إذا كانت مغمورة';return t}
+R.compare=()=>{const o=s=>IDS.map(i=>`<option value="${i}" ${i===s?'selected':''}>${P[i].n}</option>`).join('');return`<h1>مقارنة المضخات</h1><div class="card row"><select id="c1">${o('piston')}</select><b>مقابل</b><select id="c2">${o('single')}</select></div><div id="cmp"></div>`};
+function compare(){const a=$('#c1').value,b=$('#c2').value,A=traits(a),B=traits(b);const mq=Math.max(P[a].q,P[b].q),mp=Math.max(P[a].p,P[b].p);
+ const bar=(t,k,m,u)=>`<div class="card"><h2>${t}</h2>${[a,b].map(i=>`<div>${P[i].n}: <b dir="ltr">${P[i][k]} ${u}</b><div class="bar" style="width:${Math.max(2,P[i][k]/m*100)}%"></div></div>`).join('')}</div>`;
+ $('#cmp').innerHTML=bar('التصريف (قيمة تعليمية)','q',mq,'m³/h')+bar('الضغط (قيمة تعليمية)','p',mp,'bar')+`<div class="card"><table><tr><th>الخاصية</th><th>${P[a].n}</th><th>${P[b].n}</th></tr>${CMP.map((c,i)=>`<tr><th>${c}</th><td>${A[i]}</td><td>${B[i]}</td></tr>`).join('')}</table></div>`}
+R.select=()=>{const num=(i,l,v)=>`<label>${l}<br><input type="number" id="${i}" value="${v}" style="width:100%"></label>`,sel=(i,l,o)=>`<label>${l}<br><select id="${i}" style="width:100%">${o.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')}</select></label>`;
+ return`<h1>مختبر اختيار المضخة</h1><div class="card"><h2>أمثلة المحاضرة</h2><div class="row">${['النفط الخام والنفثا والماء','تغذية المراجل','ضغط عالٍ جداً وتصريف صغير','حقن المواد الكيميائية','الزيوت الثقيلة والإسفلت','قرب درجة الغليان'].map((t,i)=>`<button data-ex="${i}">${t}</button>`).join('')}</div></div>
+<div class="card tiles">${num('q','التصريف Q (m³/h)',200)}${num('h','الضاغط H (m)',60)}${num('mu','اللزوجة (cP)',1)}${num('rho','الكثافة (kg/m³)',850)}${num('t','درجة الحرارة (°C)',40)}${num('pv','ضغط البخار (bar abs)',0.3)}${num('na','NPSHa (m)',6)}${num('nr','NPSHr (m)',3)}${sel('cor','التآكلية',[[0,'قليلة'],[1,'عالية']])}${sel('sol','مواد صلبة',[[0,'لا'],[1,'نعم']])}${sel('svc','طبيعة الخدمة',[['t','نقل مستمر'],['b','تغذية مراجل'],['d','حقن/معايرة']])}${sel('pow','مصدر الطاقة',[['e','كهرباء'],['s','بخار'],['a','هواء مضغوط']])}${sel('api','المواصفة المطلوبة',[[1,'خدمة مصفى (API)'],[0,'خدمة عامة']])}</div><div class="card" id="res"></div>`};
+const EX=[{q:200,h:60,mu:1,t:40,pv:.3,na:6,nr:3,svc:'t'},{q:150,h:900,mu:.3,t:105,pv:1.2,na:8,nr:4,svc:'b',rho:955},{q:5,h:2000,mu:2,t:40,pv:.1,na:6,nr:3,svc:'t'},{q:.5,h:100,mu:2,t:30,pv:.1,na:6,nr:2,svc:'d'},{q:60,h:80,mu:800,t:150,pv:.05,na:6,nr:3,svc:'t',rho:1000},{q:120,h:70,mu:.5,t:95,pv:.9,na:2.5,nr:2.2,svc:'t',rho:750}];
+function selectPump(){const v=i=>+$('#'+i).value,q=v('q'),h=v('h'),mu=v('mu'),svc=$('#svc').value;let id,why=[],w=[];
+ if(!(q>0&&h>0&&mu>0&&v('rho')>0)){$('#res').textContent='أدخل قيماً موجبة.';return}
+ if(svc==='d'){id=h>150?'plunger':'diaphragm';why.push('خدمة معايرة تحتاج جرعة ثابتة دقيقة.')}
+ else if(mu>100){id=v('sol')?'lobe':q>40?'screw':'gear';why.push('اللزوجة العالية تناسبها الإزاحة الموجبة (كفاءة الطرد المركزي تنهار).')}
+ else if(h>500&&q<30){id='plunger';why.push('ضاغط عالٍ جداً وتصريف صغير.')}
+ else if(svc==='b'||h>150){id='multi';why.push('الضاغط العالي يُبنى بعدة مراحل.')}
+ else if(q>1500&&h<15){id='axial';why.push('تصريف هائل وضاغط منخفض.')}
+ else if(q>600&&h<40){id='mixed';why.push('تصريف كبير وضاغط متوسط.')}
+ else if(q<10&&h>60){id='piston';why.push('تصريف صغير وضاغط مرتفع.')}
+ else{id='single';why.push('تصريف متوسط إلى كبير، لزوجة قليلة وضاغط معتدل.')}
+ const p=v('rho')*9.81*h/1e5,kw=v('rho')*9.81*h*q/3600/1000;
+ const margin=v('na')-v('nr');
+ if(margin<=0)w.push('NPSHa ≤ NPSHr: سيحدث تكهف. عدّل منظومة السحب قبل اعتماد أي مضخة.');else if(margin<.6)w.push('هامش NPSH صغير ('+margin.toFixed(1)+' m): السائل قرب الغليان، ارفع خزان السحب أو اختر مضخة ذات NPSHr أقل (أو عمودية).');
+ if(v('pv')>.7)w.push('ضغط البخار عالٍ: انتبه لشرط السحب والحشوة.');
+ if(v('t')>120)w.push('حرارة عالية: مواد وحشوة ومحامل مبردة مناسبة للحرارة.');
+ if(v('cor'))w.push('سائل أكّال: اختر سبائك مقاومة (مثل ستانلس ستيل) أو مبطنة.');
+ if(v('sol'))w.push('مواد صلبة: بشارة مفتوحة أو مضخة فصية، وتجنب الترسية والغاطسية.');
+ if($('#pow').value==='a')w.push('الطاقة هواء مضغوط: المضخة الغشائية الهوائية (AODD) خيار شائع.');
+ if($('#pow').value==='s')w.push('الطاقة بخار: مضخة ترددية بخارية أو توربين بخاري يدير الطرد المركزي.');
+ if(v('api'))w.push('المواصفة المرجعية: '+(['piston','plunger'].includes(id)?'API 674':id==='diaphragm'?(svc==='d'?'API 675':'API 674 / 675 حسب الخدمة'):['gear','screw','lobe','vane'].includes(id)?'API 676':'API 610')+' (راجع الإصدار المعتمد بالموقع).');
+ $('#res').innerHTML=`<h2>المقترح: <a href="#${id}">${P[id].n} — ${P[id].e}</a></h2><p>${why.join(' ')}</p><p>فرق الضغط ≈ <b dir="ltr">${p.toFixed(1)} bar</b> — القدرة الهيدروليكية ≈ <b dir="ltr">${kw.toFixed(1)} kW</b></p>${w.map(x=>`<p>⚠ ${x}</p>`).join('')}<p class="mute">اختيار أولي تعليمي بقواعد مبسطة، وليس تصميماً. القرار الفعلي من منحنيات المصنع.</p>`}
+const QZ=[['تصنيف المضخات','أي مضخة تعد من الإزاحة الموجبة الدوارة؟',['الترسية','الغاطسية','المحورية','النفاثة'],'الترسية دوارة؛ الغاطسية ترددية.'],
+['تصنيف المضخات','المضخة المحورية تنتمي إلى:',['المضخات الحركية','المضخات الترددية','المضخات الدوارة','الإزاحة الموجبة'],'تعطي السائل طاقة حركية بالريش.'],
+['أجزاء المضخة','أقل ضغط في مضخة الطرد المركزي يكون عند:',['عين البشارة','فتحة الدفع','محيط البشارة','المحامل'],'لذلك يبدأ التكهف هناك.'],
+['أجزاء المضخة','وظيفة الحشوة الميكانيكية:',['منع التسرب حول العمود','إسناد العمود','رفع الضغط','تحضير المضخة'],'الإسناد وظيفة المحامل.'],
+['مبدأ العمل','في الهيكل الحلزوني:',['تقل السرعة ويزداد الضغط','تزداد السرعة ويقل الضغط','تقل السرعة والضغط','لا يتغير شيء'],'اتساع المقطع يحول الطاقة الحركية إلى ضغط.'],
+['مبدأ العمل','في شوط السحب للمضخة الترددية:',['صمام السحب مفتوح والدفع مغلق','الصمامان مفتوحان','صمام الدفع مفتوح والسحب مغلق','الصمامان مغلقان'],'انخفاض ضغط الأسطوانة يفتح صمام السحب.'],
+['ترددية ودوارة','أهم فرق بين الترددية والدوارة:',['الدوارة جريانها أكثر انتظاماً وبلا صمامات غالباً','الترددية لا تحتاج صمامات','الدوارة حركية','الترددية ضغطها أقل دائماً'],'الترددية نابضة وتعتمد على صمامات لارجعية.'],
+['إزاحة وطرد مركزي','عند غلق صمام الدفع جزئياً في الطرد المركزي:',['يقل الجريان ويرتفع الضغط إلى حد الإغلاق','يبقى الجريان ثابتاً','يرتفع الضغط بلا حدود','ينعكس الدوران'],'الإزاحة الموجبة هي التي يرتفع ضغطها بشكل خطر.'],
+['خطوات التشغيل','قبل تشغيل مضخة الطرد المركزي يجب:',['ملؤها وطرد الهواء','غلق صمام السحب','فتح الدفع كاملاً دائماً','تجفيفها'],'الهواء يمنع تولد الضغط.'],
+['خطوات التشغيل','مضخة الإزاحة الموجبة تُشغل وصمام الدفع:',['مفتوح','مغلق','ربع فتحة','لا يهم'],'غلقه يرفع الضغط بشكل خطر.'],
+['السلامة','الحماية الأساسية على خط دفع الإزاحة الموجبة:',['صمام أمان Relief Valve','صمام لارجعي على السحب','مصفاة','مقياس حرارة'],'يعيد السائل عند تجاوز الضغط.'],
+['السلامة','التكهف يحدث عندما:',['NPSHa أقل من NPSHr','NPSHa أكبر من NPSHr','السائل بارد جداً','السرعة صفر'],'ينزل الضغط تحت ضغط البخار.'],
+['اختيار المضخة','لماء تغذية المراجل نختار:',['طرد مركزي متعددة المراحل','محورية','غشائية','فصية'],'تحتاج ضغطاً عالياً.'],
+['اختيار المضخة','للإسفلت والزيوت الثقيلة:',['لولبية أو ترسية','محورية','طرد مركزي أحادية','نفاثة'],'تناسب اللزوجة العالية.']];
+let ans={};
+const order=i=>[0,1,2,3].map(j=>(j+i*3+Math.floor(i/4))%4);
+function quizHTML(){const done=Object.keys(ans).length,ok=Object.entries(ans).filter(([,a])=>a===0).length;
+ return`<h1>الاختبار التعليمي</h1>`+QZ.map((q,i)=>`<div class="card"><span class="badge">${q[0]}</span><p><b>${i+1}. ${q[1]}</b></p>${order(i).map(j=>`<button class="opt ${i in ans?(j===0?'r':ans[i]===j?'w':''):''}" data-q="${i}" data-a="${j}">${q[2][j]}${i in ans&&j===0?' ✓':''}${ans[i]===j&&j?' ✗ (إجابتك)':''}</button>`).join('')}${i in ans?`<p>${ans[i]===0?'✅ إجابة صحيحة.':'❌ إجابة خاطئة.'} ${q[3]}</p>`:''}</div>`).join('')+`<div class="card"><h2>${done===QZ.length?'النتيجة النهائية':'التقدم'}: ${ok} / ${done===QZ.length?QZ.length:done}</h2><button id="again">إعادة الاختبار</button></div>`}
+R.quiz=quizHTML;
+
+function route(){const h=location.hash.slice(1),id=P[h]||R[h]?h:'home';S=null;nav(id);$('#links').classList.remove('open');
+ $('#main').innerHTML=P[id]?pumpPage(id):R[id]();if(P[id])mountSim(id);if(id==='compare')compare();if(id==='select')selectPump();scrollTo(0,0)}
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
+ if(t.id==='menu')$('#links').classList.toggle('open');
+ if(d.part!==undefined){selPart(+d.part);if(S.ext)$('#views [data-v="0"]').click();$('.stage').scrollIntoView({block:'nearest'})}
+ if(d.fault){document.querySelectorAll('[data-fault]').forEach(b=>b.classList.toggle('on',b===t));showFault(d.fault)}
+ if(d.ex!==undefined){const x=Object.assign({rho:850,cor:0,sol:0,pow:'e',api:1},EX[d.ex]);for(const k in x)$('#'+k).value=x[k];selectPump()}
+ if(d.q!==undefined&&!(d.q in ans)){ans[d.q]=+d.a;const y=scrollY;$('#main').innerHTML=quizHTML();scrollTo(0,y)}
+ if(t.id==='again'){ans={};route()}});
+document.addEventListener('input',e=>{if(e.target.id==='c1'||e.target.id==='c2')compare();else if($('#res')&&e.target.closest('#main'))selectPump()});
+addEventListener('hashchange',route);
+const hot=window.claude?.hot;hot?.snapshot(()=>({ans}));
+const boot=d=>{ans=d?.ans||{};route();requestAnimationFrame(loop)};
+hot?.ready?hot.ready(boot):boot(hot?.data);
+</script>
+</body>
+</html>
